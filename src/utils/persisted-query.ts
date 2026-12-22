@@ -33,15 +33,17 @@ async function send(url: string, init: RequestInit) {
 	return { response, body, copy };
 }
 
-export async function fetchQuery({ url, query, variables, headers }: PersistedQueryRequest) {
-	// Keeps the browser from answering a session query from its HTTP cache. Set only in the browser,
-	// because some server runtimes reject the option.
-	const cacheInit: RequestInit =
-		typeof document !== 'undefined' && headers.Authorization ? { cache: 'no-store' } : {};
+/**
+ * A request with an auth token is never served from a shared cache, and an order code belongs in a
+ * request body rather than a URL.
+ */
+function isCacheable(query: string, headers: HeadersInit | undefined): boolean {
+	return !new Headers(headers).has('authorization') && !/\borderByCode\b\s*\(/.test(query);
+}
 
+export async function fetchQuery({ url, query, variables, headers }: PersistedQueryRequest) {
 	const post = async (payload: object) => {
 		const { copy } = await send(url, {
-			...cacheInit,
 			method: 'POST',
 			headers,
 			body: JSON.stringify(payload),
@@ -50,7 +52,7 @@ export async function fetchQuery({ url, query, variables, headers }: PersistedQu
 	};
 
 	// Web Crypto is missing from insecure browser contexts and some older runtimes.
-	if (!persistedQueriesSupported || !globalThis.crypto?.subtle) {
+	if (!persistedQueriesSupported || !globalThis.crypto?.subtle || !isCacheable(query, headers)) {
 		return post({ query, variables });
 	}
 
@@ -65,7 +67,6 @@ export async function fetchQuery({ url, query, variables, headers }: PersistedQu
 	getHeaders.set('apollo-require-preflight', 'true');
 
 	const { response, body, copy } = await send(getUrl.toString(), {
-		...cacheInit,
 		method: 'GET',
 		headers: getHeaders,
 	});

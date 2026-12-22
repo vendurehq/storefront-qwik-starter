@@ -7,6 +7,9 @@ import type { Options as RequesterOptions } from '~/graphql-wrapper';
 import { getCookie, setCookie } from '.';
 import { fetchQuery } from './persisted-query';
 
+// Vendure creates a session in order to answer these, and they are empty without one.
+const SESSION_FIELDS = ['activeOrder', 'activeCustomer'];
+
 type ResponseProps<T> = { token: string; data: T };
 type ExecuteProps<V> = { query: string; variables?: V };
 type Options = {
@@ -25,18 +28,23 @@ export const requester = async <R, V>(
 	options: RequesterOptions = { token: '', apiUrl: shopApi, channelToken: '' }
 ): Promise<R> => {
 	options.apiUrl = options?.apiUrl ?? shopApi;
-	const isQuery = doc.definitions.some(
-		(definition) =>
-			definition.kind === Kind.OPERATION_DEFINITION &&
-			definition.operation === OperationTypeNode.QUERY
+	const operations = doc.definitions.flatMap((definition) =>
+		definition.kind === Kind.OPERATION_DEFINITION ? [definition] : []
 	);
-	return execute<R, V>({ query: print(doc), variables: vars }, options, isQuery);
+	const isQuery = operations.some(({ operation }) => operation === OperationTypeNode.QUERY);
+	const rootFields = operations.flatMap(({ selectionSet }) =>
+		selectionSet.selections.flatMap((selection) =>
+			selection.kind === Kind.FIELD ? [selection.name.value] : []
+		)
+	);
+	return execute<R, V>({ query: print(doc), variables: vars }, options, isQuery, rootFields);
 };
 
 const execute = async <R, V = Record<string, any>>(
 	body: ExecuteProps<V>,
 	options: RequesterOptions,
-	isQuery: boolean
+	isQuery: boolean,
+	rootFields: string[]
 ): Promise<R> => {
 	const requestOptions = {
 		method: 'POST',
@@ -54,6 +62,15 @@ const execute = async <R, V = Record<string, any>>(
 		requestOptions.headers['vendure-token'] = options.channelToken;
 	}
 
+	if (
+		isQuery &&
+		!requestOptions.headers.Authorization &&
+		rootFields.every((field) => SESSION_FIELDS.includes(field))
+	) {
+		// An anonymous visitor stays anonymous: asking would hand out a session token.
+		return Object.fromEntries(rootFields.map((field) => [field, null])) as R;
+	}
+
 	const response: ResponseProps<R> =
 		isBrowser && !import.meta.env.DEV
 			? await executeOnTheServer(requestOptions, options.apiUrl!)
@@ -62,8 +79,13 @@ const execute = async <R, V = Record<string, any>>(
 	// DELETE THIS
 	// const response: ResponseProps<R> = await executeRequest(requestOptions, options.apiUrl!);
 
-	if (isBrowser && response.token) {
-		setCookie(AUTH_TOKEN, response.token, 365);
+	// Only a mutation starts a session worth keeping.
+	if (isBrowser && !isQuery) {
+		if (rootFields.includes('logout')) {
+			setCookie(AUTH_TOKEN, '', -1);
+		} else if (response.token) {
+			setCookie(AUTH_TOKEN, response.token, 365);
+		}
 	}
 
 	return response.data;

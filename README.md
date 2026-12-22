@@ -65,7 +65,7 @@ For Braintree make sure to name your payment method in your vendure admin "brain
 
 ## HTTP caching of queries
 
-Shop API queries are sent as GET requests using [automatic persisted queries](https://www.apollographql.com/docs/apollo-server/performance/apq): the URL carries the variables and the SHA-256 of the document, so an HTTP cache in front of your Vendure server can store the response. If the server does not know the hash yet, the query is sent again as a POST with the full document. Mutations are always POST.
+Anonymous Shop API queries are sent as GET requests using [automatic persisted queries](https://www.apollographql.com/docs/apollo-server/performance/apq): the URL carries the variables and the SHA-256 of the document, so an HTTP cache in front of your Vendure server can store the response. If the server does not know the hash yet, the query is sent again as a POST with the full document. Mutations, queries with an auth token and order lookups by code are always POST.
 
 A server with persisted queries disabled keeps working: the storefront switches to POST. A cache in front of your server must not cache requests that carry an `Authorization` header or a session cookie (a later mutation would leave them stale), and must keep channel tokens apart. It must also not store a response that sets a cookie or returns an auth token header.
 
