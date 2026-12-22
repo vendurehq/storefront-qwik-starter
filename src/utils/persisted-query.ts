@@ -33,12 +33,16 @@ async function send(url: string, init: RequestInit) {
 	return { response, body, copy };
 }
 
+// Queries for these belong to one visitor's session or order.
+const SESSION_QUERY_FIELDS =
+	/\b(orderByCode|activeOrder|activeCustomer|eligibleShippingMethods|eligiblePaymentMethods|nextOrderStates)\b/;
+
 /**
  * A request with an auth token is never served from a shared cache, and an order code belongs in a
  * request body rather than a URL.
  */
 function isCacheable(query: string, headers: HeadersInit | undefined): boolean {
-	return !new Headers(headers).has('authorization') && !/\borderByCode\b\s*\(/.test(query);
+	return !new Headers(headers).has('authorization') && !SESSION_QUERY_FIELDS.test(query);
 }
 
 export async function fetchQuery({ url, query, variables, headers }: PersistedQueryRequest) {

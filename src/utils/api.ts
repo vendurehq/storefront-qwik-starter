@@ -10,7 +10,7 @@ import { fetchQuery } from './persisted-query';
 // Vendure creates a session in order to answer these, and they are empty without one.
 const SESSION_FIELDS = ['activeOrder', 'activeCustomer'];
 
-type ResponseProps<T> = { token: string; data: T };
+type ResponseProps<T> = { token: string | null; data: T };
 type ExecuteProps<V> = { query: string; variables?: V };
 type Options = {
 	method: string;
@@ -71,6 +71,7 @@ const execute = async <R, V = Record<string, any>>(
 		return Object.fromEntries(rootFields.map((field) => [field, null])) as R;
 	}
 
+	const sentToken = isBrowser ? getCookie(AUTH_TOKEN) : '';
 	const response: ResponseProps<R> =
 		isBrowser && !import.meta.env.DEV
 			? await executeOnTheServer(requestOptions, options.apiUrl!)
@@ -85,6 +86,11 @@ const execute = async <R, V = Record<string, any>>(
 			setCookie(AUTH_TOKEN, '', -1);
 		} else if (response.token) {
 			setCookie(AUTH_TOKEN, response.token, 365);
+		}
+	} else if (isBrowser && sentToken && response.token !== null) {
+		// The server no longer accepts the token. A newer login is left in place.
+		if (getCookie(AUTH_TOKEN) === sentToken) {
+			setCookie(AUTH_TOKEN, '', -1);
 		}
 	}
 
@@ -126,9 +132,9 @@ const executeRequest = async (options: Options, apiUrl: string) => {
 const extractTokenAndData = async (response: Response, apiUrl: string) => {
 	if (response.body === null) {
 		console.error(`Emtpy request body for a call to ${apiUrl}`);
-		return { token: '', data: {} };
+		return { token: null, data: {} };
 	}
-	const token = response.headers.get(HEADER_AUTH_TOKEN_KEY) || '';
+	const token = response.headers.get(HEADER_AUTH_TOKEN_KEY);
 	const { data, errors } = await response.json();
 	if (errors && !data) {
 		// e.g. API access related errors, like auth issues.
