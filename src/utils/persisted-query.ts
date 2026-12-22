@@ -28,7 +28,9 @@ async function send(url: string, init: RequestInit) {
 	} catch {
 		body = undefined;
 	}
-	return { response, body };
+	// The response is handed on unconsumed, so that the caller treats it like any other.
+	const copy = () => new Response(text, { status: response.status, headers: response.headers });
+	return { response, body, copy };
 }
 
 export async function fetchQuery({ url, query, variables, headers }: PersistedQueryRequest) {
@@ -38,19 +40,16 @@ export async function fetchQuery({ url, query, variables, headers }: PersistedQu
 		typeof document !== 'undefined' && headers.Authorization ? { cache: 'no-store' } : {};
 
 	const post = async (payload: object) => {
-		const { response, body } = await send(url, {
+		const { copy } = await send(url, {
 			...cacheInit,
 			method: 'POST',
 			headers,
 			body: JSON.stringify(payload),
 		});
-		if (!body) {
-			throw new Error(`Shop API request failed: ${response.status}`);
-		}
-		return { ...body, headers: response.headers };
+		return copy();
 	};
 
-	// Web Crypto is missing from some older runtimes.
+	// Web Crypto is missing from insecure browser contexts and some older runtimes.
 	if (!persistedQueriesSupported || !globalThis.crypto?.subtle) {
 		return post({ query, variables });
 	}
@@ -65,7 +64,7 @@ export async function fetchQuery({ url, query, variables, headers }: PersistedQu
 	// Satisfies Apollo Server's CSRF prevention, which rejects a "simple" GET request.
 	getHeaders.set('apollo-require-preflight', 'true');
 
-	const { response, body } = await send(getUrl.toString(), {
+	const { response, body, copy } = await send(getUrl.toString(), {
 		...cacheInit,
 		method: 'GET',
 		headers: getHeaders,
@@ -85,8 +84,5 @@ export async function fetchQuery({ url, query, variables, headers }: PersistedQu
 	if (refused || (response.ok && !body)) {
 		return post({ query, variables });
 	}
-	if (!body) {
-		throw new Error(`Shop API request failed: ${response.status}`);
-	}
-	return { ...body, headers: response.headers };
+	return copy();
 }

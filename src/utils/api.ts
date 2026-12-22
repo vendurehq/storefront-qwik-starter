@@ -91,13 +91,7 @@ const executeRequest = async (options: Options, apiUrl: string) => {
 	try {
 		if (isQuery) {
 			const { query, variables } = JSON.parse(init.body);
-			const { headers, ...result } = await fetchQuery({
-				url: apiUrl,
-				query,
-				variables,
-				headers: init.headers,
-			});
-			httpResponse = new Response(JSON.stringify(result), { headers });
+			httpResponse = await fetchQuery({ url: apiUrl, query, variables, headers: init.headers });
 		} else {
 			httpResponse = await fetch(apiUrl, init);
 		}
