@@ -1,9 +1,7 @@
 # Vendure Qwik Storefront Starter️
 
-
 > [!NOTE]
 > This project is **community-maintained**. For a storefront starter maintained by the Vendure team, see the [Next.js Starter](https://github.com/vendure-ecommerce/nextjs-starter-vendure)
-
 
 An e-commerce storefront for [Vendure](https://www.vendure.io) built with [Qwik](https://qwik.builder.io/) & [Qwik City](https://qwik.builder.io/qwikcity/overview).
 
@@ -64,6 +62,12 @@ If you see a message on signup "Account registration is not supported by the dem
 
 Currently Braintree and Stripe are supported on the frontend, but not currently Mollie.
 For Braintree make sure to name your payment method in your vendure admin "braintree payment" and specifically code "braintree-payment".
+
+## HTTP caching of queries
+
+Shop API queries are sent as GET requests using [automatic persisted queries](https://www.apollographql.com/docs/apollo-server/performance/apq): the URL carries the variables and the SHA-256 of the document, so an HTTP cache in front of your Vendure server can store the response. If the server does not know the hash yet, the query is sent again as a POST with the full document. Mutations are always POST.
+
+A server with persisted queries disabled keeps working: the storefront switches to POST. A cache in front of your server must not cache requests that carry an `Authorization` header or a session cookie (a later mutation would leave them stale), and must keep channel tokens apart. It must also not store a response that sets a cookie or returns an auth token header.
 
 ## Development
 

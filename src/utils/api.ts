@@ -1,14 +1,20 @@
 import { server$ } from '@qwik.dev/router';
 import { isBrowser } from '@qwik.dev/core/build';
-import type { DocumentNode } from 'graphql/index';
+import { Kind, OperationTypeNode, type DocumentNode } from 'graphql/index';
 import { print } from 'graphql/index';
 import { AUTH_TOKEN, DEV_API, HEADER_AUTH_TOKEN_KEY, PROD_API } from '~/constants';
 import type { Options as RequesterOptions } from '~/graphql-wrapper';
 import { getCookie, setCookie } from '.';
+import { fetchQuery } from './persisted-query';
 
 type ResponseProps<T> = { token: string; data: T };
 type ExecuteProps<V> = { query: string; variables?: V };
-type Options = { method: string; headers: Record<string, string>; body: string };
+type Options = {
+	method: string;
+	headers: Record<string, string>;
+	body: string;
+	isQuery: boolean;
+};
 
 const baseUrl = import.meta.env.DEV ? DEV_API : PROD_API;
 const shopApi = `${baseUrl}/shop-api`;
@@ -19,17 +25,24 @@ export const requester = async <R, V>(
 	options: RequesterOptions = { token: '', apiUrl: shopApi, channelToken: '' }
 ): Promise<R> => {
 	options.apiUrl = options?.apiUrl ?? shopApi;
-	return execute<R, V>({ query: print(doc), variables: vars }, options);
+	const isQuery = doc.definitions.some(
+		(definition) =>
+			definition.kind === Kind.OPERATION_DEFINITION &&
+			definition.operation === OperationTypeNode.QUERY
+	);
+	return execute<R, V>({ query: print(doc), variables: vars }, options, isQuery);
 };
 
 const execute = async <R, V = Record<string, any>>(
 	body: ExecuteProps<V>,
-	options: RequesterOptions
+	options: RequesterOptions,
+	isQuery: boolean
 ): Promise<R> => {
 	const requestOptions = {
 		method: 'POST',
 		headers: createHeaders(),
 		body: JSON.stringify(body),
+		isQuery,
 	};
 	if (options.token) {
 		requestOptions.headers = {
@@ -60,7 +73,10 @@ const createHeaders = () => {
 	let headers: Record<string, string> = { 'Content-Type': 'application/json' };
 	if (isBrowser) {
 		const token = getCookie(AUTH_TOKEN);
-		headers = { ...headers, Authorization: `Bearer ${token}` };
+		// An anonymous request carries no Authorization header, so that HTTP caches can serve it.
+		if (token) {
+			headers = { ...headers, Authorization: `Bearer ${token}` };
+		}
 	}
 	return headers;
 };
@@ -70,9 +86,21 @@ const executeOnTheServer = server$(async (options: Options, apiUrl: string) =>
 );
 
 const executeRequest = async (options: Options, apiUrl: string) => {
+	const { isQuery, ...init } = options;
 	let httpResponse: Response = new Response();
 	try {
-		httpResponse = await fetch(apiUrl, options);
+		if (isQuery) {
+			const { query, variables } = JSON.parse(init.body);
+			const { headers, ...result } = await fetchQuery({
+				url: apiUrl,
+				query,
+				variables,
+				headers: init.headers,
+			});
+			httpResponse = new Response(JSON.stringify(result), { headers });
+		} else {
+			httpResponse = await fetch(apiUrl, init);
+		}
 	} catch (error) {
 		console.error(`Could not fetch from ${apiUrl}. Reason: ${error}`);
 	}
